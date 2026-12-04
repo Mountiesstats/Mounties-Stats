@@ -93,10 +93,10 @@
 
 <script>
 const TABS = [
-  {id:'pts', label:'Points', kind:'s', key:'pts', cols:['gp','g','a','pts']},
-  {id:'g', label:'Goals', kind:'s', key:'g', cols:['gp','g','pp','sh']},
-  {id:'a', label:'Assists', kind:'s', key:'a', cols:['gp','a','pts']},
-  {id:'gp', label:'Games Played', kind:'s', key:'gp', cols:['gp','pts']},
+  {id:'pts', label:'Points', kind:'s', key:'pts', cols:['gp','g','a','pts','ppg']},
+  {id:'g', label:'Goals', kind:'s', key:'g', cols:['gp','g','pp','sh','ppg']},
+  {id:'a', label:'Assists', kind:'s', key:'a', cols:['gp','a','pts','ppg']},
+  {id:'gp', label:'Games Played', kind:'s', key:'gp', cols:['gp','pts','ppg']},
   {id:'pim', label:'Penalty Min', kind:'s', key:'pim', cols:['gp','pim']},
   {id:'ppg', label:'Pts / Game', kind:'s', key:'ppg', cols:['gp','pts','ppg'], minGP:true},
   {id:'svp', label:'Save %', kind:'g', key:'svp', cols:['gp','sog','sv','svp'], minGP:true},
