@@ -70,13 +70,13 @@
 <div class="bar">
   <label>Season <select id="season"></select></label>
   <label>Team <select id="team"></select></label>
+  <label>Show <select id="limit"><option>10</option><option selected>25</option><option>50</option><option value="0">All</option></select></label>
   <!-- A div, not a label: a label re-clicks its first button, which snapped back to Regular. -->
   <div class="lbl">Games
     <span class="seg" id="gtype">
       <button data-v="R" class="on">Regular</button><button data-v="P">Playoffs</button><button data-v="RP">Combined</button>
     </span>
   </div>
-  <label>Show <select id="limit"><option>10</option><option selected>25</option><option>50</option><option value="0">All</option></select></label>
   <label id="mingpWrap">Min GP <input type="number" id="mingp" min="0" step="1"></label>
 </div>
 
