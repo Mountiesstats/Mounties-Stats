@@ -1,0 +1,36 @@
+name: Update stats
+
+on:
+  schedule:
+    # Every day, May to August, at 11:00 UTC (5 am Calgary time in summer).
+    - cron: "0 11 * 5-8 *"
+    # Once a month all year: catches late corrections, and keeps GitHub from
+    # switching the schedule off for inactivity during the off-season.
+    - cron: "0 11 1 * *"
+  workflow_dispatch: {}   # "Run workflow" button for a manual update
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-stats
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pull stats from the league site
+        run: python scraper/scrape.py
+      - name: Save updated stats
+        run: |
+          git config user.name "stats-bot"
+          git config user.email "stats-bot@users.noreply.github.com"
+          git add docs/data
+          git diff --cached --quiet || git commit -m "Stats update $(date -u +%Y-%m-%d)"
+          git push
