@@ -11,7 +11,6 @@
   body { margin:0; font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
   header { background:linear-gradient(135deg,var(--banner) 0%,#2a2a2a 60%,var(--accent) 100%); color:#fff; padding:16px; border-bottom:5px solid var(--silver); display:flex; align-items:center; gap:14px; }
   header img { height:64px; width:auto; }
-  header img.alt { margin-left:auto; }
   header h1 { margin:0; font-size:24px; letter-spacing:1px; text-transform:uppercase; font-weight:800; }
   header h1 span { color:var(--silver); font-weight:600; }
   header p { margin:3px 0 0; color:var(--silver); font-size:12px; letter-spacing:.3px; }
@@ -28,14 +27,16 @@
   nav button { font:inherit; border:1px solid var(--line); background:var(--card); border-radius:999px; padding:5px 12px; cursor:pointer; color:var(--ink); }
   nav button.on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); font-weight:600; }
   main { padding:10px 12px 24px; max-width:1100px; margin:0 auto; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .wm { position:fixed; left:0; right:0; top:140px; bottom:0; background:url(logo-alt.png) center/contain no-repeat; opacity:.2; pointer-events:none; z-index:0; }
+  nav, main, footer { position:relative; z-index:1; }
+  .card { background:rgba(255,255,255,.72); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
   .card h2 { font-size:15px; margin:0; padding:10px 12px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:baseline; }
   .card h2 small { color:var(--muted); font-weight:400; font-size:12px; }
   .tools { padding:8px 12px; border-bottom:1px solid var(--line); display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
   .tools input[type=search] { flex:1; min-width:160px; }
   table { width:100%; border-collapse:collapse; table-layout:auto; }
   th, td { padding:6px 6px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
-  th { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; background:#fafbfc; position:sticky; top:0; }
+  th { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; background:rgba(250,251,252,.9); position:sticky; top:0; }
   th.sort { cursor:pointer; user-select:none; }
   th.sorted { color:var(--accent); }
   td.l, th.l { text-align:left; }
@@ -64,8 +65,6 @@
     <h1>Calgary Mounties <span>Stats</span></h1>
     <p id="sub">Loading…</p>
   </div>
-  <!-- Alternate logo: save it as docs/logo-alt.png and it appears on the right. -->
-  <img class="alt" src="logo-alt.png" alt="Mounties alternate logo" onerror="this.remove()">
 </header>
 
 <div class="bar">
@@ -81,6 +80,8 @@
   <label id="mingpWrap">Min GP <input type="number" id="mingp" min="0" step="1"></label>
 </div>
 
+<!-- Watermark: docs/logo-alt.png, faded, fixed behind the stats while scrolling. -->
+<div class="wm" aria-hidden="true"></div>
 <nav id="tabs"></nav>
 <main><div class="card" id="out"></div></main>
 
