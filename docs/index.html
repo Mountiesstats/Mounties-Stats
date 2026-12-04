@@ -45,6 +45,9 @@
   td.key { font-weight:700; }
   td.rank { color:var(--muted); width:1%; }
   tr.top1 td.rank { color:var(--gold); font-weight:700; }
+  tr.cur td { background:rgba(246,233,235,.92); }
+  tr.cur td.name { color:var(--accent); font-weight:700; }
+  .key-cur { display:inline-block; width:10px; height:10px; background:var(--accent-soft); border:1px solid var(--accent); border-radius:2px; vertical-align:-1px; margin-right:4px; }
   .ap { font-size:10px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 3px; margin-left:4px; font-weight:400; }
   .empty { padding:24px; text-align:center; color:var(--muted); }
   footer { max-width:1100px; margin:0 auto; padding:0 12px 30px; color:var(--muted); font-size:12px; }
@@ -108,13 +111,14 @@ const TABS = [
 const HEAD = {gp:'GP',g:'G',a:'A',pts:'Pts',pp:'PP',sh:'SH',pim:'PIM',ppg:'P/GP',sog:'SOG',sv:'SV',svp:'SV%',ga:'GA',gaa:'GAA',min:'Min'};
 const fmt = {ppg:v=>v.toFixed(2), svp:v=>(v*100).toFixed(1), gaa:v=>v.toFixed(2)};
 const state = {tab:'pts', season:'', team:'Mounties', gtype:'R', limit:25, mingp:null, q:'', sort:null, desc:true};
-let S = [], G = [], META = {};
+let S = [], G = [], META = {}, CUR = new Set();  // CUR: names on the current season's Mounties roster
 const $ = id => document.getElementById(id);
 
 function rows(file) { return fetch('data/' + file + '?v=' + Date.now()).then(r => r.json()).then(d => d.rows.map(r => Object.fromEntries(d.cols.map((c,i) => [c, r[i]])))); }
 
 Promise.all([rows('skaters.json'), rows('goalies.json'), fetch('data/meta.json?v=' + Date.now()).then(r => r.json())]).then(([s, g, m]) => {
   S = s; G = g; META = m;
+  for (const r of S.concat(G)) if (r.team === 'Mounties' && r.season === m.current) CUR.add((r.player || r.goalie).toLowerCase());
   state.season = String(m.current);
   $('sub').textContent = 'Jr. B Tier I lacrosse · every team, every season since 2009';
   $('meta').textContent = 'Last updated ' + new Date(m.updated).toLocaleString('en-CA', {dateStyle:'medium', timeStyle:'short'}) + '. Updates daily during the season.';
@@ -201,12 +205,13 @@ function render() {
       const v = o[c]; const t = v == null ? '' : (fmt[c] ? fmt[c](v) : v);
       return `<td${c===key?' class="key"':''}>${t}</td>`;
     }).join('');
-    return `<tr class="${rank===1 && !tab.all ? 'top1' : ''}"><td class="rank">${tab.all ? i+1 : rank}</td>`
+    const cur = o.teams.has('Mounties') && CUR.has(o.name.toLowerCase());
+    return `<tr class="${rank===1 && !tab.all ? 'top1' : ''}${cur ? ' cur' : ''}"><td class="rank">${tab.all ? i+1 : rank}</td>`
       + `<td class="l name">${esc(o.name)}${o.ap ? '<span class="ap">AP</span>' : ''}</td>`
       + `<td class="team">${esc(o.team)}</td>${showYrs ? `<td class="yrs">${o.yrs}</td>` : ''}${cells}</tr>`;
   }).join('');
 
-  $('out').innerHTML = `<h2>${title}<small>${scope}${tab.minGP ? ' · min ' + minGP + ' GP' : ''}${state.limit && total > state.limit ? ' · top ' + state.limit + ' of ' + total : ' · ' + total + ' players'}</small></h2>`
+  $('out').innerHTML = `<h2>${title}<small>${scope}${tab.minGP ? ' · min ' + minGP + ' GP' : ''}${state.limit && total > state.limit ? ' · top ' + state.limit + ' of ' + total : ' · ' + total + ' players'} · <span class="key-cur"></span>${META.current} Mounties</small></h2>`
     + (tab.all ? `<div class="tools"><input type="search" id="q" placeholder="Search player or team" value="${esc(state.q)}"></div>` : '')
     + (list.length ? `<table><thead><tr><th>#</th><th class="l${tab.all?' sort':''}${key==='name'?' sorted':''}" ${tab.all?'data-s="name"':''}>Player</th><th class="l">Team</th>${showYrs ? '<th class="l">Yrs</th>' : ''}`
       + tab.cols.map(c => `<th${sortable(c)}>${HEAD[c]}</th>`).join('') + `</tr></thead><tbody>${body}</tbody></table>`
