@@ -24,6 +24,12 @@ URL = ("https://www.sportzsoft.com/team/teamWeb.dll/GetWidgetHtml?SessionId=&Op=
 VIEWS = {"regu": "R", "plyo": "P"}  # regular season, playoffs
 SKATER_COLS = ["season", "type", "div", "team", "player", "ap", "no", "gp", "g", "pp", "sh", "a", "pts", "pim"]
 GOALIE_COLS = ["season", "type", "div", "team", "goalie", "ap", "gp", "min", "sog", "ga", "sv"]
+# League season IDs, so a run never depends on reading the season list. New seasons are added
+# automatically when a season page lists them.
+KNOWN_SEASONS = {2009: "303", 2010: "351", 2011: "471", 2012: "703", 2013: "896", 2014: "1128",
+                 2015: "1474", 2016: "1835", 2017: "2247", 2018: "2905", 2019: "3428", 2020: "3784",
+                 2021: "4424", 2022: "4956", 2023: "5620", 2024: "6628", 2025: "7235", 2026: "7757",
+                 2027: "8027"}
 TEAM_ALIASES = json.loads((Path(__file__).parent / "teams.json").read_text(encoding="utf-8"))
 
 
@@ -153,10 +159,12 @@ def main():
         return
 
     DATA.mkdir(parents=True, exist_ok=True)
-    first = fetch("regu")
+    latest = KNOWN_SEASONS[max(KNOWN_SEASONS)]
+    first = fetch("regu", latest)
     if not first:
         sys.exit("Could not reach the stats site; existing data left unchanged.")
-    seasons = parse(first, 0, "R")[2]
+    seasons = {**KNOWN_SEASONS, **parse(first, 0, "R")[2]}
+    print(f"site answered {len(first)} bytes; seasons {min(seasons)}-{max(seasons)}")
     old_s, old_g = load("skaters.json"), load("goalies.json")
     new_s, new_g, done = [], [], set()
     for year, sid in sorted(seasons.items()):
@@ -166,6 +174,8 @@ def main():
             if html is None:
                 continue
             s, g, _ = parse(html, year, gtype)
+            if not s and "Player" not in html:
+                print(f"  {year} {gtype}: page had no stats tables, starts: {html[:200]!r}", file=sys.stderr)
             had_before = any(r[0] == year and r[1] == gtype for r in old_s)
             if not s and had_before:
                 print(f"  {year} {gtype}: site returned no rows, keeping previous data", file=sys.stderr)
