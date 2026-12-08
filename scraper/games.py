@@ -214,10 +214,10 @@ def box_totals(games):
             continue
         for i, lines in enumerate(b["ros"]):
             for l in lines:
-                k = (g["season"], g["type"], b["teams"][i], clean(l[1]))
+                k = (g["season"], g["type"], team(b["teams"][i]), clean(l[1]))
                 tot.setdefault(k, [0, 0, 0, 0, 0, 0])[0] += 1
         for t, _, _, kind, scorer, a1, a2 in b["goals"]:
-            tm = b["teams"][t]
+            tm = team(b["teams"][t])  # aliases added later also apply to saved seasons
             for name, slot in ((scorer, None), (a1, 1), (a2, 2)):
                 if not name:
                     continue
@@ -286,9 +286,15 @@ def run(full=False):
         if sched:
             save_season(year, sched, pos)
             print(f"{year}: {len(sched)} games, {sum(1 for g in sched if g.get('box'))} box scores")
-    rows = []
+    rows, results = [], []
     for f in sorted(GAMES.glob("*.json")):
-        rows += box_totals(load_season(int(f.stem)))
+        games = load_season(int(f.stem))
+        rows += box_totals(games)
+        # Finished games only; defaults are left out because the league lists them as 0-0.
+        results += [[g["season"], g["type"], g["date"], team(g["home"]), team(g["vis"]), g["hs"], g["vs"]] for g in games
+                    if g["status"] in ("Final", "Box") and g["hs"] is not None]
+    (DATA / "results.json").write_text(json.dumps({"cols": ["season", "type", "date", "home", "vis", "hs", "vs"],
+                                                   "rows": results}, separators=(",", ":")), encoding="utf-8")
     # The page reads live game sheets itself; it needs the team-name aliases and season ids for that.
     (DATA / "live.json").write_text(json.dumps({"aliases": TEAM_ALIASES, "seasons": KNOWN_SEASONS}), encoding="utf-8")
     cols = ["season", "type", "team", "player", "bgp", "a1", "a2", "ppg", "ppa", "shg"]
@@ -296,7 +302,7 @@ def run(full=False):
     prow = []
     for f in sorted(GAMES.glob("*.json")):
         for tm, players in load_season(int(f.stem), "pos").items():
-            prow += [[int(f.stem), tm, clean(p), POS_NAMES.get(v, v)] for p, v in sorted(players.items())]
+            prow += [[int(f.stem), team(tm), clean(p), POS_NAMES.get(v, v)] for p, v in sorted(players.items())]
     (DATA / "positions.json").write_text(json.dumps({"cols": ["season", "team", "player", "pos"], "rows": prow},
                                                     separators=(",", ":")), encoding="utf-8")
     print(f"done: {fetched} game sheets fetched, {len(rows)} player box-score lines, {len(prow)} positions")
