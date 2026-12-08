@@ -48,6 +48,12 @@ def team(name):
     return TEAM_ALIASES.get(name, name)
 
 
+def clean(name):
+    """Player name as the season stats spell it: no double spaces, no "(AP)" or " - AP"/" - C"/" - IH" tags."""
+    name = re.sub(r"\s+", " ", name or "").strip()
+    return re.sub(r"\s+-\s+[A-Za-z]{1,3}$", "", re.sub(r"\s*\(AP\)$", "", name))
+
+
 def num(v):
     return int(v) if re.fullmatch(r"-?\d+", v or "") else None
 
@@ -100,12 +106,14 @@ def parse_roster(h):
     for row in re.findall(r'<tr[^>]*class="teamRoster"[^>]*>(.*?)</tr>', h, re.S):
         c = [text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
         if len(c) > max(ni, pi) and c[ni] and c[pi] and c[pi] != "Player":
-            out[re.sub(r"\s*\(AP\)$", "", c[ni])] = c[pi]
+            out[clean(c[ni])] = c[pi]
     return out
 
 
 # ---------- game sheet ----------
 
+# Teams spell positions differently; the site shows Offence / Defence / Transition / Goalie.
+POS_NAMES = {"Offense": "Offence", "Attack": "Offence", "Creaseman": "Offence", "Defense": "Defence"}
 GOAL = re.compile(r"^(\w+)\.\s+(.*?)\s*(?:\((es|pp|sh|en|ps)\))?\s*(?:\(([^)]*)\)|\))?\s*(\d*:\d\d)$")
 PEN = re.compile(r"^(\w+)\.\s+(.*?),\s*([\d:]*)\s*-\s*([\d:]*)\s*-\s*(.*?),\s*(\d+)\s*min")
 
@@ -138,8 +146,7 @@ def parse_sheet(h):
         for r in re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1) if m else "", re.S):
             c = [text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
             if len(c) >= 7 and c[1] and c[1] != "Totals":
-                name = re.sub(r"\s*\(AP\)$", "", c[1])
-                lines.append([c[0], name, c[2], num(c[3]), num(c[4]), num(c[5]), num(c[6])])
+                lines.append([c[0], clean(c[1]), c[2], num(c[3]), num(c[4]), num(c[5]), num(c[6])])
         ros.append(lines)
     out["ros"] = ros
 
@@ -182,6 +189,7 @@ def parse_sheet(h):
                 tn = full_names(mine[k])
                 if len(tn) == len(names):
                     names = tn
+            names = [clean(n) for n in names]
             goals.append([i, per_, clock, kind or "es"] + names[:3] + [None] * (3 - len(names[:3])))
     for i, body in enumerate(penalty[:2]):
         lookup = {abbrev(l[1]): l[1] for l in (ros[i] if i < len(ros) else [])}
@@ -190,7 +198,7 @@ def parse_sheet(h):
             if p:
                 per_, who, start, end, what, mins = p.groups()
                 who = who.strip(" .")
-                pens.append([i, per_, lookup.get(who.lower(), who), start, end, what, int(mins)])
+                pens.append([i, per_, clean(lookup.get(who.lower(), who)), start, end, what, int(mins)])
     out["goals"], out["pens"] = goals, pens
     return out
 
@@ -206,14 +214,14 @@ def box_totals(games):
             continue
         for i, lines in enumerate(b["ros"]):
             for l in lines:
-                k = (g["season"], g["type"], b["teams"][i], l[1])
+                k = (g["season"], g["type"], b["teams"][i], clean(l[1]))
                 tot.setdefault(k, [0, 0, 0, 0, 0, 0])[0] += 1
         for t, _, _, kind, scorer, a1, a2 in b["goals"]:
             tm = b["teams"][t]
             for name, slot in ((scorer, None), (a1, 1), (a2, 2)):
                 if not name:
                     continue
-                r = tot.setdefault((g["season"], g["type"], tm, name), [0, 0, 0, 0, 0, 0])
+                r = tot.setdefault((g["season"], g["type"], tm, clean(name)), [0, 0, 0, 0, 0, 0])
                 if slot:
                     r[slot] += 1
                 if kind == "pp":
@@ -288,7 +296,7 @@ def run(full=False):
     prow = []
     for f in sorted(GAMES.glob("*.json")):
         for tm, players in load_season(int(f.stem), "pos").items():
-            prow += [[int(f.stem), tm, p, v] for p, v in sorted(players.items())]
+            prow += [[int(f.stem), tm, clean(p), POS_NAMES.get(v, v)] for p, v in sorted(players.items())]
     (DATA / "positions.json").write_text(json.dumps({"cols": ["season", "team", "player", "pos"], "rows": prow},
                                                     separators=(",", ":")), encoding="utf-8")
     print(f"done: {fetched} game sheets fetched, {len(rows)} player box-score lines, {len(prow)} positions")
@@ -318,6 +326,8 @@ def test():
                      '<tr class="teamRoster"><td>2</td><td><a>No Pos</a></td><td></td><td><div></div></td></tr>')
     assert r == {"Grayson Adams": "Defence"}, r
     h = '<a href="#" onclick="PresentTeam(\'1FF0B2\')"><div class="scheduleTeamName">J Mounties</div></a>'
+    assert clean("Ethan  Medernach - AP") == "Ethan Medernach" and clean("Reese Walsh - C") == "Reese Walsh"
+    assert clean("Jean-Luc Picard") == "Jean-Luc Picard" and clean("Al Smith (AP)") == "Al Smith"
     assert team_ids(h) == {"Mounties": "1FF0B2"}, team_ids(h)
     print(f"test OK: {len(s)} games in schedule, {len(b['goals'])} goals, {len(b['pens'])} penalties")
 
