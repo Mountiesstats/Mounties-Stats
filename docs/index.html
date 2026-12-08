@@ -74,6 +74,7 @@
   .note { padding:6px 12px; color:var(--muted); font-size:12px; border-bottom:1px solid var(--line); }
   footer { max-width:1100px; margin:0 auto; padding:0 12px 30px; color:var(--muted); font-size:12px; }
   footer a { color:var(--accent); }
+  .tools label.l { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; display:flex; flex-direction:column; gap:2px; }
   @media (max-width:560px) {
     body { font-size:13px; }
     th, td { padding:5px 3px; }
@@ -120,6 +121,7 @@
   Exhibition and Provincials games are not included. <span class="ap">AP</span> = affiliate player.
   A1 / A2 = primary / secondary assists, PPG / PPA / PPP = power-play goals / assists / points. A1, A2 and PPA are counted from the league's game sheets;
   they are blank where no game sheet exists and shown in <i style="color:var(--muted)">grey italics</i> where some game sheets are missing or differ from the official assist total.
+  Wins &amp; Losses counts finished games from the league schedule (forfeits/defaults are left out); merged teams count together, e.g. Barracudas (Rockies).
   Positions (<span class="pos">O</span> offence, <span class="pos">D</span> defence, <span class="pos">T</span> transition, <span class="pos">G</span> goalie) come from the team roster pages, where teams have filled them in.
   All-time totals join a player's seasons by name. Some older seasons are incomplete on the league site (for example 2009 playoffs). Goalie save % and GAA need shots and minutes, which older seasons don't have.</p>
 </footer>
@@ -138,6 +140,7 @@ const TABS = [
   {id:'all', label:'All Players', kind:'s', all:true, cols:['gp','g','a','a1','a2','pts','ppg','pim']},
   {id:'allg', label:'All Goalies', kind:'g', all:true, cols:['gp','min','ga','sv','svp','gaa']},
   {id:'games', label:'Games', kind:'games'},
+  {id:'h2h', label:'Wins & Losses', kind:'h2h'},
 ];
 const HEAD = {gp:'GP',g:'G',a:'A',a1:'A1',a2:'A2',pts:'Pts',pp:'PPG',ppa:'PPA',ppp:'PPP',sh:'SH',pim:'PIM',ppg:'P/GP',gpg:'G/GP',apg:'A/GP',sog:'SOG',sv:'SV',svp:'SV%',ga:'GA',gaa:'GAA',min:'Min'};
 const BOXF = ['a1','a2','ppa'];  // counted from game sheets: blank where there are none
@@ -147,6 +150,7 @@ let S = [], G = [], META = {}, CUR = new Set();  // CUR: names on the current se
 const JOIN = new Map();  // name|team -> first non-AP season; AP games before it aren't team totals
 const POS = new Map();   // name|team|season -> position from the team roster page
 const GAMES = {};        // season -> games with box scores, loaded when the Games tab is opened
+let RES = null;         // every finished game's score, for the Wins & Losses tab (loaded when opened)
 const SHEET = id => 'https://www.sportzsoft.com/team/teamWeb.dll/OpenGameSheet?GameId=' + id + '&SessionId=na';
 const $ = id => document.getElementById(id);
 // Name as a lookup key: the league site sometimes has double spaces or tags like " - AP" / " - C".
@@ -261,6 +265,7 @@ function render() {
   const tab = TABS.find(t => t.id === state.tab);
   $('mingpWrap').style.display = tab.minGP ? '' : 'none';
   if (tab.kind === 'games') return renderGames();
+  if (tab.kind === 'h2h') return renderRecord();
   const minGP = state.mingp ?? defaultMinGP(tab);
   if (tab.minGP) $('mingp').value = minGP;
 
@@ -334,6 +339,47 @@ function renderPlayer() {
     + (gl.length ? `<h2>Goaltending</h2><table><thead><tr><th class="l">Season</th><th class="l">Team</th><th>GP</th><th>Min</th><th>GA</th><th>SV</th><th>SV%</th><th>GAA</th></tr></thead><tbody>${gRows}</tbody></table>` : '')
     + (!sk.length && !gl.length ? '<div class="empty">No player by that name.</div>' : '');
   $('back').onclick = () => { state.player = null; $('find').value = ''; render(); };
+}
+
+// ---------- wins and losses ----------
+function renderRecord() {
+  if (!RES) {
+    $('out').innerHTML = '<div class="empty">Loading results…</div>';
+    rows('results.json').catch(() => []).then(r => { RES = r; if (state.tab === 'h2h' && !state.player) render(); });
+    return;
+  }
+  const games = RES.filter(g => (state.season === 'all' || String(g.season) === state.season) && state.gtype.includes(g.type));
+  const team = state.team, opp = state.opp || '';
+  const rec = new Map();  // row name -> record
+  const add = (name, gf, ga) => { let o = rec.get(name); if (!o) rec.set(name, o = {name, gp:0, w:0, l:0, t:0, gf:0, ga:0});
+    o.gp++; o.gf += gf; o.ga += ga; if (gf > ga) o.w++; else if (gf < ga) o.l++; else o.t++; };
+  const mine = [];
+  for (const g of games) {
+    if (!team) { add(g.home, g.hs, g.vs); add(g.vis, g.vs, g.hs); continue; }  // no team picked: every team's record
+    const side = g.home === team ? 0 : g.vis === team ? 1 : -1;
+    if (side < 0) continue;
+    const other = side ? g.home : g.vis;
+    if (opp && other !== opp) continue;
+    add(other, side ? g.vs : g.hs, side ? g.hs : g.vs); mine.push(g);
+  }
+  const list = [...rec.values()].sort((a,b) => b.gp - a.gp || a.name.localeCompare(b.name));
+  const tot = list.reduce((t, o) => { for (const f of ['gp','w','l','t','gf','ga']) t[f] += o[f]; return t; }, {name:'Total', gp:0, w:0, l:0, t:0, gf:0, ga:0});
+  const pct = o => o.gp ? ((o.w + o.t / 2) / o.gp).toFixed(3).replace(/^0/, '') : '';
+  const line = (o, cls='') => `<tr class="${cls}"><td class="l name">${esc(o.name)}</td><td>${o.gp}</td><td>${o.w}</td><td>${o.l}</td><td>${o.t}</td><td class="key">${pct(o)}</td>`
+    + `<td>${o.gf}</td><td>${o.ga}</td><td>${o.gf - o.ga > 0 ? '+' : ''}${o.gf - o.ga}</td></tr>`;
+  const opps = [...new Set(RES.flatMap(g => g.home === team ? [g.vis] : g.vis === team ? [g.home] : []))].sort((a,b) => a.localeCompare(b));
+  const gName = {R:'Regular season', P:'Playoffs', RP:'Regular + playoffs'}[state.gtype];
+  const scope = (state.season === 'all' ? 'All-time' : state.season) + ' · ' + gName;
+  const head = `<table><thead><tr><th class="l">${team ? 'Opponent' : 'Team'}</th><th>GP</th><th>W</th><th>L</th><th>T</th><th>Win %</th><th>GF</th><th>GA</th><th>+/-</th></tr></thead><tbody>`;
+  const log = opp && mine.length ? `<h2>Games<small>${mine.length}</small></h2><table><thead><tr><th class="l">Season</th><th class="l">Date</th><th class="l">Home</th><th class="l">Visitor</th><th>Score</th></tr></thead><tbody>`
+    + [...mine].sort((a,b) => b.season - a.season || gameDate(b) - gameDate(a)).map(g => `<tr><td class="l">${g.season}${g.type === 'P' ? ' P' : ''}</td><td class="l">${esc(g.date)}</td>`
+      + `<td class="l${g.hs > g.vs ? ' win' : ''}">${esc(g.home)}</td><td class="l${g.vs > g.hs ? ' win' : ''}">${esc(g.vis)}</td><td>${g.hs}-${g.vs}</td></tr>`).join('') + '</tbody></table>' : '';
+  $('out').innerHTML = `<h2>${team ? esc(team) + (opp ? ' vs ' + esc(opp) : ' vs every team') : 'Records, every team'}<small>${scope}</small></h2>`
+    + `<div class="tools">${team ? `<label class="l">Opponent <select id="opp"><option value="">All opponents</option>${opps.map(o => `<option${o === opp ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`
+      : 'Pick a team in the Team box to see its record against each opponent.'}</div>`
+    + (list.length ? head + list.map(o => line(o)).join('') + (team && list.length > 1 ? line(tot, 'cur') : '') + '</tbody></table>' + log
+      : '<div class="empty">No finished games for these filters.</div>');
+  const o = $('opp'); if (o) o.onchange = e => { state.opp = e.target.value; render(); };
 }
 
 // ---------- games and box scores ----------
@@ -513,7 +559,7 @@ $('out').onclick = e => {
   const g = e.target.closest('tr.game'); if (g) { state.game = state.game === g.dataset.g ? null : g.dataset.g; render(); }
 };
 $('season').onchange = e => { state.season = e.target.value; state.mingp = null; state.game = null; fillTeams(); render(); };
-$('team').onchange = e => { state.team = e.target.value; render(); };
+$('team').onchange = e => { state.team = e.target.value; state.opp = ''; render(); };
 $('limit').onchange = e => { state.limit = +e.target.value; render(); };
 $('mingp').onchange = e => { state.mingp = Math.max(0, +e.target.value || 0); render(); };
 $('gtype').onclick = e => { const b = e.target.closest('button'); if (b) { state.gtype = b.dataset.v; state.mingp = null; render(); } };
