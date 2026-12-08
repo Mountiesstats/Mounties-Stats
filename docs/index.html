@@ -40,6 +40,7 @@
   th.sort { cursor:pointer; user-select:none; }
   th.sorted { color:var(--accent); }
   td.l, th.l { text-align:left; }
+  td.l { white-space:normal; }
   td.name { white-space:normal; font-weight:500; }
   td.team, td.yrs { white-space:normal; color:var(--muted); text-align:left; }
   td.key { font-weight:700; }
@@ -308,7 +309,7 @@ function renderPlayer() {
   const n = nk(state.player);
   const sk = S.filter(r => nk(r.player) === n), gl = G.filter(r => nk(r.goalie) === n);
   const order = (a,b) => b.season - a.season || a.type.localeCompare(b.type) || a.team.localeCompare(b.team);
-  const lbl = r => r.season + (r.type === 'P' ? ' playoffs' : '');
+  const lbl = r => r.season + (r.type === 'P' ? ' P' : '');  // short, so the table fits a phone
   const line = (o, label, team, cls='') => `<tr class="${cls}"><td class="l">${label}</td><td class="l">${esc(team)}${o.ap ? '<span class="ap">AP</span>' : ''}</td>`
     + ['gp','g','a','a1','a2','pts','pp','ppa','pim'].map(c => cell(o, c, '')).join('') + '</tr>';
   const tot = type => {  // career totals across every team, without the team-joining rule
@@ -326,7 +327,7 @@ function renderPlayer() {
   $('mingpWrap').style.display = 'none';
   $('out').innerHTML = `<h2>${esc(state.player)}${posTag(state.player)}<small>${esc(teams)}</small></h2>`
     + `<div class="tools"><button class="back" id="back">Back to ${esc(TABS.find(t => t.id === state.tab).label)}</button></div>`
-    + (sk.length ? `<table><thead><tr><th class="l">Season</th><th class="l">Team</th>` + ['gp','g','a','a1','a2','pts','pp','ppa','pim'].map(c => `<th>${HEAD[c]}</th>`).join('')
+    + (sk.length ? `<table><thead><tr><th class="l" title="P = playoffs">Season</th><th class="l">Team</th>` + ['gp','g','a','a1','a2','pts','pp','ppa','pim'].map(c => `<th>${HEAD[c]}</th>`).join('')
       + `</tr></thead><tbody>${skRows}${tot('R')}${tot('P')}</tbody></table>` : '')
     + (gl.length ? `<h2>Goaltending</h2><table><thead><tr><th class="l">Season</th><th class="l">Team</th><th>GP</th><th>Min</th><th>GA</th><th>SV</th><th>SV%</th><th>GAA</th></tr></thead><tbody>${gRows}</tbody></table>` : '')
     + (!sk.length && !gl.length ? '<div class="empty">No player by that name.</div>' : '');
