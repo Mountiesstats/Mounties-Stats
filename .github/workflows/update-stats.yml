@@ -19,7 +19,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The first box-score pull reads ~3,500 game sheets (about an hour); later runs take minutes.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,6 +28,9 @@ jobs:
           python-version: "3.12"
       - name: Pull stats from the league site
         run: python scraper/scrape.py
+      - name: Pull games and box scores
+        continue-on-error: true   # a box-score problem never blocks the season stats update
+        run: python scraper/games.py
       - name: Save updated stats
         run: |
           git config user.name "stats-bot"
