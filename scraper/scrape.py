@@ -140,6 +140,7 @@ def load(name):
 
 
 def save(name, cols, rows):
+    rows[:] = [list(r) for r in dict.fromkeys(map(tuple, rows))]  # the league site lists a few lines twice
     rows.sort(key=lambda r: (-r[0], r[1], r[2], r[3], r[4]))
     (DATA / name).write_text(json.dumps({"cols": cols, "rows": rows}, separators=(",", ":")), encoding="utf-8")
 
