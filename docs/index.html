@@ -127,8 +127,8 @@
 <script>
 const TABS = [
   {id:'pts', label:'Points', kind:'s', key:'pts', cols:['gp','g','a','a1','a2','pts','ppg']},
-  {id:'g', label:'Goals', kind:'s', key:'g', cols:['gp','g','pp','sh','ppg']},
-  {id:'a', label:'Assists', kind:'s', key:'a', cols:['gp','a','a1','a2','pts','ppg']},
+  {id:'g', label:'Goals', kind:'s', key:'g', cols:['gp','g','pp','sh','gpg']},
+  {id:'a', label:'Assists', kind:'s', key:'a', cols:['gp','a','a1','a2','pts','apg']},
   {id:'pwr', label:'Power Play', kind:'s', key:'ppp', cols:['gp','pp','ppa','ppp','sh']},
   {id:'gp', label:'Games Played', kind:'s', key:'gp', cols:['gp','pts','ppg']},
   {id:'pim', label:'Penalty Min', kind:'s', key:'pim', cols:['gp','pim']},
@@ -139,9 +139,9 @@ const TABS = [
   {id:'allg', label:'All Goalies', kind:'g', all:true, cols:['gp','min','ga','sv','svp','gaa']},
   {id:'games', label:'Games', kind:'games'},
 ];
-const HEAD = {gp:'GP',g:'G',a:'A',a1:'A1',a2:'A2',pts:'Pts',pp:'PPG',ppa:'PPA',ppp:'PPP',sh:'SH',pim:'PIM',ppg:'P/GP',sog:'SOG',sv:'SV',svp:'SV%',ga:'GA',gaa:'GAA',min:'Min'};
+const HEAD = {gp:'GP',g:'G',a:'A',a1:'A1',a2:'A2',pts:'Pts',pp:'PPG',ppa:'PPA',ppp:'PPP',sh:'SH',pim:'PIM',ppg:'P/GP',gpg:'G/GP',apg:'A/GP',sog:'SOG',sv:'SV',svp:'SV%',ga:'GA',gaa:'GAA',min:'Min'};
 const BOXF = ['a1','a2','ppa'];  // counted from game sheets: blank where there are none
-const fmt = {ppg:v=>v.toFixed(2), svp:v=>(v*100).toFixed(1), gaa:v=>v.toFixed(2)};
+const fmt = {ppg:v=>v.toFixed(2), gpg:v=>v.toFixed(2), apg:v=>v.toFixed(2), svp:v=>(v*100).toFixed(1), gaa:v=>v.toFixed(2)};
 const state = {tab:'pts', season:'', team:'Mounties', gtype:'R', limit:25, mingp:null, q:'', sort:null, desc:true, player:null, game:null};
 let S = [], G = [], META = {}, CUR = new Set();  // CUR: names on the current season's Mounties roster
 const JOIN = new Map();  // name|team -> first non-AP season; AP games before it aren't team totals
@@ -228,6 +228,8 @@ function group(src, kind) {
   }
   return [...m.values()].map(o => {
     o.ppg = o.gp ? o.pts / o.gp : null;
+    o.gpg = o.gp ? o.g / o.gp : null;
+    o.apg = o.gp ? o.a / o.gp : null;
     o.svp = o.sog > 0 ? o.sv / o.sog : null;
     o.gaa = o.min > 0 ? o.ga * 60 / o.min : null;
     o.ppp = o.ppa == null ? null : o.pp + o.ppa;
