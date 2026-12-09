@@ -49,9 +49,9 @@ def team(name):
 
 
 def clean(name):
-    """Player name as the season stats spell it: no double spaces, no "(AP)" or " - AP"/" - C"/" - IH" tags."""
+    """Player name as the season stats spell it: no double spaces, no "(AP)"/"(C)"/"(A)" or " - AP"/" - C" tags."""
     name = re.sub(r"\s+", " ", name or "").strip()
-    return re.sub(r"\s+-\s+[A-Za-z]{1,3}$", "", re.sub(r"\s*\(AP\)$", "", name))
+    return re.sub(r"\s+-\s+[A-Za-z]{1,3}$", "", re.sub(r"\s*\([A-Z]{1,3}\)$", "", name))
 
 
 def num(v):
@@ -206,7 +206,7 @@ def parse_sheet(h):
 # ---------- per-player totals from the box scores ----------
 
 def box_totals(games):
-    """[season, type, team, player, games, a1, a2, ppg, ppa, shg] per player and team."""
+    """[season, type, team, player, games, a1, a2, ppg, ppa, shg, games listed as goalie] per player and team."""
     tot = {}
     for g in games:
         b = g.get("box")
@@ -215,13 +215,15 @@ def box_totals(games):
         for i, lines in enumerate(b["ros"]):
             for l in lines:
                 k = (g["season"], g["type"], team(b["teams"][i]), clean(l[1]))
-                tot.setdefault(k, [0, 0, 0, 0, 0, 0])[0] += 1
+                r = tot.setdefault(k, [0, 0, 0, 0, 0, 0, 0])
+                r[0] += 1
+                r[6] += l[2] == "GL"
         for t, _, _, kind, scorer, a1, a2 in b["goals"]:
             tm = team(b["teams"][t])  # aliases added later also apply to saved seasons
             for name, slot in ((scorer, None), (a1, 1), (a2, 2)):
                 if not name:
                     continue
-                r = tot.setdefault((g["season"], g["type"], tm, clean(name)), [0, 0, 0, 0, 0, 0])
+                r = tot.setdefault((g["season"], g["type"], tm, clean(name)), [0, 0, 0, 0, 0, 0, 0])
                 if slot:
                     r[slot] += 1
                 if kind == "pp":
@@ -334,7 +336,7 @@ def run(full=False):
                                                    "rows": results}, separators=(",", ":")), encoding="utf-8")
     # The page reads live game sheets itself; it needs the team-name aliases and season ids for that.
     (DATA / "live.json").write_text(json.dumps({"aliases": TEAM_ALIASES, "seasons": KNOWN_SEASONS}), encoding="utf-8")
-    cols = ["season", "type", "team", "player", "bgp", "a1", "a2", "ppg", "ppa", "shg"]
+    cols = ["season", "type", "team", "player", "bgp", "a1", "a2", "ppg", "ppa", "shg", "ggl"]
     (DATA / "boxstats.json").write_text(json.dumps({"cols": cols, "rows": rows}, separators=(",", ":")), encoding="utf-8")
     prow = []
     for f in sorted(GAMES.glob("*.json")):
@@ -370,6 +372,8 @@ def test():
     assert r == {"Grayson Adams": "Defence"}, r
     h = '<a href="#" onclick="PresentTeam(\'1FF0B2\')"><div class="scheduleTeamName">J Mounties</div></a>'
     assert clean("Ethan  Medernach - AP") == "Ethan Medernach" and clean("Reese Walsh - C") == "Reese Walsh"
+    assert clean("Dane Hansen (A)") == "Dane Hansen" and clean("Justin Rea (C)") == "Justin Rea"
+    assert by["Easton Martin"][10] == 1 and by["Grayson Bateman"][10] == 0  # goalie games from the sheet's GL
     assert clean("Jean-Luc Picard") == "Jean-Luc Picard" and clean("Al Smith (AP)") == "Al Smith"
     m = missing_lines([{"season": 2025, "type": "P", "div": "C", "box": b}], {(2025, "P", "cameron wallace")})
     w = {r["player"]: r for r in m}
