@@ -146,7 +146,7 @@ def parse_sheet(h):
         for r in re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1) if m else "", re.S):
             c = [text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)]
             if len(c) >= 7 and c[1] and c[1] != "Totals":
-                lines.append([c[0], clean(c[1]), c[2], num(c[3]), num(c[4]), num(c[5]), num(c[6])])
+                lines.append([c[0], re.sub(r"\s+", " ", c[1]).strip(), c[2], num(c[3]), num(c[4]), num(c[5]), num(c[6])])
         ros.append(lines)
     out["ros"] = ros
 
@@ -169,7 +169,7 @@ def parse_sheet(h):
     for i, body in enumerate(scoring[:2]):
         lookup = defaultdict(list)
         for line in ros[i] if i < len(ros) else []:
-            lookup[abbrev(line[1])].append(line[1])
+            lookup[abbrev(clean(line[1]))].append(clean(line[1]))
 
         def resolve(short):
             hits = lookup.get(short.strip().lower(), [])
@@ -192,7 +192,7 @@ def parse_sheet(h):
             names = [clean(n) for n in names]
             goals.append([i, per_, clock, kind or "es"] + names[:3] + [None] * (3 - len(names[:3])))
     for i, body in enumerate(penalty[:2]):
-        lookup = {abbrev(l[1]): l[1] for l in (ros[i] if i < len(ros) else [])}
+        lookup = {abbrev(clean(l[1])): clean(l[1]) for l in (ros[i] if i < len(ros) else [])}
         for r in re.findall(r"<td[^>]*>(.*?)</td>", body, re.S):
             p = PEN.match(text(r))
             if p:
@@ -229,6 +229,34 @@ def box_totals(games):
                 if kind == "sh" and not slot:
                     r[5] += 1
     return [[*k, *v] for k, v in sorted(tot.items())]
+
+
+def missing_lines(games, listed):
+    """Skater lines built from game sheets for players the league's stats table leaves out.
+    listed: {(season, type, lower-case name)} already in skaters.json, on any team (traded players stay as listed)."""
+    out = {}
+    for g in games:
+        b = g.get("box")
+        if not b:
+            continue
+        for i, lines in enumerate(b["ros"]):
+            tm = team(b["teams"][i])
+            for no, raw, pos, gl, a, pts, pim in lines:
+                name = clean(raw)
+                if pos == "GL" or (g["season"], g["type"], name.lower()) in listed:
+                    continue  # goalies need minutes and saves, which game sheets don't give
+                r = out.setdefault((g["season"], g["type"], tm, name), {
+                    "season": g["season"], "type": g["type"], "div": "", "team": tm, "player": name,
+                    "ap": 1, "no": no, "gp": 0, "g": 0, "pp": 0, "sh": 0, "a": 0, "pts": 0, "pim": 0})
+                r["ap"] &= bool(re.search(r"(\(AP\)|-\s*AP)$", raw, re.I))
+                r["gp"] += 1
+                for f, v in (("g", gl), ("a", a), ("pts", pts), ("pim", pim)):
+                    r[f] += v or 0
+        for t, _, _, kind, scorer, _, _ in b["goals"]:
+            r = out.get((g["season"], g["type"], team(b["teams"][t]), scorer))
+            if r and kind in ("pp", "sh"):
+                r[kind] += 1
+    return list(out.values())
 
 
 # ---------- run ----------
@@ -293,6 +321,15 @@ def run(full=False):
         # Finished games only; defaults are left out because the league lists them as 0-0.
         results += [[g["season"], g["type"], g["date"], team(g["home"]), team(g["vis"]), g["hs"], g["vs"]] for g in games
                     if g["status"] in ("Final", "Box") and g["hs"] is not None]
+    # Players on game sheets but missing from the league's season stats table.
+    sk = json.loads((DATA / "skaters.json").read_text(encoding="utf-8"))
+    ci = {c: i for i, c in enumerate(sk["cols"])}
+    listed = {(x[ci["season"]], x[ci["type"]], clean(x[ci["player"]]).lower()) for x in sk["rows"]}
+    extra = []
+    for f in sorted(GAMES.glob("*.json")):
+        extra += missing_lines(load_season(int(f.stem)), listed)
+    (DATA / "extra.json").write_text(json.dumps({"cols": sk["cols"], "rows": [[r[c] for c in sk["cols"]] for r in extra]},
+                                                separators=(",", ":")), encoding="utf-8")
     (DATA / "results.json").write_text(json.dumps({"cols": ["season", "type", "date", "home", "vis", "hs", "vs"],
                                                    "rows": results}, separators=(",", ":")), encoding="utf-8")
     # The page reads live game sheets itself; it needs the team-name aliases and season ids for that.
@@ -334,6 +371,11 @@ def test():
     h = '<a href="#" onclick="PresentTeam(\'1FF0B2\')"><div class="scheduleTeamName">J Mounties</div></a>'
     assert clean("Ethan  Medernach - AP") == "Ethan Medernach" and clean("Reese Walsh - C") == "Reese Walsh"
     assert clean("Jean-Luc Picard") == "Jean-Luc Picard" and clean("Al Smith (AP)") == "Al Smith"
+    m = missing_lines([{"season": 2025, "type": "P", "div": "C", "box": b}], {(2025, "P", "cameron wallace")})
+    w = {r["player"]: r for r in m}
+    assert "Cameron Wallace" not in w and "Easton Martin" not in w, sorted(w)  # listed player and goalie skipped
+    assert w["Ethan Dumoulin"]["g"] == 2 and w["Ethan Dumoulin"]["pp"] == 1 and w["Ethan Dumoulin"]["gp"] == 1, w["Ethan Dumoulin"]
+    assert w["Ethan Dumoulin"]["ap"] == 0
     assert team_ids(h) == {"Mounties": "1FF0B2"}, team_ids(h)
     print(f"test OK: {len(s)} games in schedule, {len(b['goals'])} goals, {len(b['pens'])} penalties")
 
