@@ -155,7 +155,7 @@ let RES = null;         // every finished game's score, for the Wins & Losses ta
 const SHEET = id => 'https://www.sportzsoft.com/team/teamWeb.dll/OpenGameSheet?GameId=' + id + '&SessionId=na';
 const $ = id => document.getElementById(id);
 // Name as a lookup key: the league site sometimes has double spaces or tags like " - AP" / " - C".
-const clean = n => String(n || '').replace(/\s+/g, ' ').trim().replace(/\s*\(AP\)$/, '').replace(/\s+-\s+[A-Za-z]{1,3}$/, '');
+const clean = n => String(n || '').replace(/\s+/g, ' ').trim().replace(/\s*\([A-Z]{1,3}\)$/, '').replace(/\s+-\s+[A-Za-z]{1,3}$/, '');
 const nk = n => clean(n).toLowerCase();
 const GS = '<span class="ap" title="Some games counted from the league game sheets: the league stats table leaves this player out">GS</span>';
 
@@ -179,7 +179,16 @@ Promise.all([rows('skaters.json'), rows('goalies.json'), fetch('data/meta.json?v
     if (b) used.add(k);
   }
   for (const p of pos) POS.set(nk(p.player) + '|' + p.team + '|' + p.season, p.pos);
-  for (const r of G) { const k = nk(r.goalie) + '|' + r.team + '|' + r.season; if (!POS.has(k)) POS.set(k, 'Goalie'); }
+  // Goalie tag when no roster position: the game sheets say who dressed as goalie (GL). Without game sheets, the
+  // goalie table counts only if minutes were played; the league lists some runners there with 0 minutes.
+  // Majority of games, because a sheet now and then lists runners as GL by mistake.
+  const sheet = new Map();
+  for (const b of box) { const k = nk(b.player) + '|' + b.team + '|' + b.season, v = sheet.get(k) || [0, 0];
+    sheet.set(k, [v[0] + (b.ggl || 0), v[1] + b.bgp]); }
+  for (const [k, [gl, gp]] of sheet) if (gl * 2 > gp && !POS.has(k)) POS.set(k, 'Goalie');
+  // Drop goalie-table lines for runners: no minutes played, and the game sheets list them as a runner (PL).
+  G = G.filter(r => { const v = sheet.get(nk(r.goalie) + '|' + r.team + '|' + r.season); return r.min > 0 || !v || v[0] * 2 > v[1]; });
+  for (const r of G) { const k = nk(r.goalie) + '|' + r.team + '|' + r.season; if (!POS.has(k) && !sheet.has(k) && r.min > 0) POS.set(k, 'Goalie'); }
   const names = [...new Set(S.map(r => r.player).concat(G.map(r => r.goalie)))].sort((a,b) => a.localeCompare(b));
   $('names').innerHTML = names.map(n => `<option value="${esc(n)}">`).join('');
   state.season = String(m.current);
