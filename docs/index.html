@@ -121,6 +121,7 @@
   Exhibition and Provincials games are not included. <span class="ap">AP</span> = affiliate player.
   A1 / A2 = primary / secondary assists, PPG / PPA / PPP = power-play goals / assists / points. A1, A2 and PPA are counted from the league's game sheets;
   they are blank where no game sheet exists and shown in <i style="color:var(--muted)">grey italics</i> where some game sheets are missing or differ from the official assist total.
+  <span class="ap">GS</span> = counted from the league's game sheets because the league's stats table leaves that player out for that season.
   Wins &amp; Losses counts finished games from the league schedule (forfeits/defaults are left out); merged teams count together, e.g. Barracudas (Rockies).
   Positions (<span class="pos">O</span> offence, <span class="pos">D</span> defence, <span class="pos">T</span> transition, <span class="pos">G</span> goalie) come from the team roster pages, where teams have filled them in.
   All-time totals join a player's seasons by name. Some older seasons are incomplete on the league site (for example 2009 playoffs). Goalie save % and GAA need shots and minutes, which older seasons don't have.</p>
@@ -156,12 +157,13 @@ const $ = id => document.getElementById(id);
 // Name as a lookup key: the league site sometimes has double spaces or tags like " - AP" / " - C".
 const clean = n => String(n || '').replace(/\s+/g, ' ').trim().replace(/\s*\(AP\)$/, '').replace(/\s+-\s+[A-Za-z]{1,3}$/, '');
 const nk = n => clean(n).toLowerCase();
+const GS = '<span class="ap" title="Some games counted from the league game sheets: the league stats table leaves this player out">GS</span>';
 
 function rows(file) { return fetch('data/' + file + '?v=' + Date.now()).then(r => r.json()).then(d => d.rows.map(r => Object.fromEntries(d.cols.map((c,i) => [c, r[i]])))); }
 const maybe = file => rows(file).catch(() => []);  // box scores and positions are extras: the site works without them
 
-Promise.all([rows('skaters.json'), rows('goalies.json'), fetch('data/meta.json?v=' + Date.now()).then(r => r.json()), maybe('boxstats.json'), maybe('positions.json')]).then(([s, g, m, box, pos]) => {
-  S = s; G = g; META = m;
+Promise.all([rows('skaters.json'), rows('goalies.json'), fetch('data/meta.json?v=' + Date.now()).then(r => r.json()), maybe('boxstats.json'), maybe('positions.json'), maybe('extra.json')]).then(([s, g, m, box, pos, extra]) => {
+  S = s.concat(extra.map(r => ({...r, gs:1}))); G = g; META = m;  // gs: built from game sheets, not in the league's table
   for (const r of S.concat(G)) if (r.team === 'Mounties' && r.season === m.current) CUR.add((r.player || r.goalie).toLowerCase());
   for (const r of S.concat(G)) if (!r.ap) {
     const k = (r.player || r.goalie).toLowerCase() + '|' + r.team;
@@ -225,8 +227,8 @@ function group(src, kind) {
     if (allTime && state.team && r.ap && !(JOIN.get(name.toLowerCase() + '|' + r.team) <= r.season)) continue;  // not yet on the team
     const k = allTime && !state.team ? name.toLowerCase() : name.toLowerCase() + '|' + r.team;
     let o = m.get(k);
-    if (!o) m.set(k, o = {name, teams:new Set(), years:new Set(), ap:true, gp:0,g:0,a:0,pts:0,pp:0,sh:0,pim:0,min:0,sog:0,ga:0,sv:0, a1:null,a2:null,ppa:null, miss:false});
-    o.teams.add(r.team); o.years.add(r.season); if (!r.ap) o.ap = false;
+    if (!o) m.set(k, o = {name, teams:new Set(), years:new Set(), ap:true, gp:0,g:0,a:0,pts:0,pp:0,sh:0,pim:0,min:0,sog:0,ga:0,sv:0, a1:null,a2:null,ppa:null, miss:false, gs:false});
+    o.teams.add(r.team); o.years.add(r.season); if (!r.ap) o.ap = false; if (r.gs) o.gs = true;
     for (const f of ['gp','g','a','pts','pp','sh','pim','min','sog','ga','sv']) if (typeof r[f] === 'number') o[f] += r[f];
     for (const f of BOXF) if (typeof r[f] === 'number') o[f] = (o[f] ?? 0) + r[f]; else if (r.gp > 0) o.miss = true;
   }
@@ -293,7 +295,7 @@ function render() {
     const cells = tab.cols.map(c => cell(o, c, key)).join('');
     const cur = o.teams.has('Mounties') && CUR.has(o.name.toLowerCase());
     return `<tr class="${rank===1 && !tab.all ? 'top1' : ''}${cur ? ' cur' : ''}"><td class="rank">${tab.all ? i+1 : rank}</td>`
-      + `<td class="l name" data-p="${esc(o.name)}">${esc(o.name)}${posTag(o.name, o.teams.size === 1 ? o.team : null, season)}${o.ap ? '<span class="ap">AP</span>' : ''}`
+      + `<td class="l name" data-p="${esc(o.name)}">${esc(o.name)}${posTag(o.name, o.teams.size === 1 ? o.team : null, season)}${o.ap ? '<span class="ap">AP</span>' : ''}${o.gs ? GS : ''}`
       + `<span class="sub">${esc(o.team)}${showYrs ? ' · ' + o.yrs : ''}</span></td>`
       + `<td class="team">${esc(o.team)}</td>${showYrs ? `<td class="yrs">${o.yrs}</td>` : ''}${cells}</tr>`;
   }).join('');
@@ -317,7 +319,7 @@ function renderPlayer() {
   const sk = S.filter(r => nk(r.player) === n), gl = G.filter(r => nk(r.goalie) === n);
   const order = (a,b) => b.season - a.season || a.type.localeCompare(b.type) || a.team.localeCompare(b.team);
   const lbl = r => r.season + (r.type === 'P' ? ' P' : '');  // short, so the table fits a phone
-  const line = (o, label, team, cls='') => `<tr class="${cls}"><td class="l">${label}</td><td class="l">${esc(team)}${o.ap ? '<span class="ap">AP</span>' : ''}</td>`
+  const line = (o, label, team, cls='') => `<tr class="${cls}"><td class="l">${label}</td><td class="l">${esc(team)}${o.ap ? '<span class="ap">AP</span>' : ''}${o.gs ? GS : ''}</td>`
     + ['gp','g','a','a1','a2','pts','pp','ppa','pim'].map(c => cell(o, c, '')).join('') + '</tr>';
   const tot = type => {  // career totals across every team, without the team-joining rule
     const rs = sk.filter(r => r.type === type); if (!rs.length) return '';
@@ -438,7 +440,7 @@ function boxScore(g) {
     const lines = b.ros[i].filter(l => l[2] !== 'GL' || l[3] || l[4] || l[6]).concat(b.ros[i].filter(l => l[2] === 'GL' && !l[3] && !l[4] && !l[6]));
     return `<h4>${esc(t)}</h4><table><thead><tr><th>#</th><th class="l">Player</th><th>G</th><th>A1</th><th>A2</th><th>A</th><th>Pts</th><th>PIM</th></tr></thead><tbody>`
       + lines.map(l => `<tr><td class="rank">${esc(l[0])}</td><td class="l" data-p="${esc(l[1])}">${esc(l[1])}${l[2] === 'GL' ? '<span class="pos" title="Goalie">G</span>' : posTag(l[1], t, g.season)}</td>`
-        + `<td>${l[3] ?? ''}</td><td>${c[l[1]]?.a1 ?? 0}</td><td>${c[l[1]]?.a2 ?? 0}</td><td>${l[4] ?? ''}</td><td class="key">${l[5] ?? ''}</td><td>${l[6] ?? ''}</td></tr>`).join('') + '</tbody></table>';
+        + `<td>${l[3] ?? ''}</td><td>${c[clean(l[1])]?.a1 ?? 0}</td><td>${c[clean(l[1])]?.a2 ?? 0}</td><td>${l[4] ?? ''}</td><td class="key">${l[5] ?? ''}</td><td>${l[6] ?? ''}</td></tr>`).join('') + '</tbody></table>';
   }).join('');
   return head + per + (b.goals.length ? '<h4>Scoring</h4>' + scoring : '') + pens + ros;
 }
