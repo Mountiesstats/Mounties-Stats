@@ -53,6 +53,7 @@
   .empty { padding:24px; text-align:center; color:var(--muted); }
   .pos { font-size:10px; color:var(--accent); border:1px solid var(--accent-soft); border-radius:4px; padding:0 3px; margin-left:4px; font-weight:600; }
   td.part { color:var(--muted); font-style:italic; }
+  .cap { font-size:10px; color:#fff; background:var(--accent); border-radius:4px; padding:0 3px; margin-left:4px; font-weight:700; }
   td.name[data-p], .box td[data-p] { cursor:pointer; }
   td.name[data-p]:hover, .box td[data-p]:hover { text-decoration:underline; }
   .sub { display:none; font-size:11px; color:var(--muted); font-weight:400; }
@@ -123,6 +124,7 @@
   they are blank where no game sheet exists and shown in <i style="color:var(--muted)">grey italics</i> where some game sheets are missing or differ from the official assist total.
   <span class="ap">GS</span> = counted from the league's game sheets because the league's stats table leaves that player out for that season.
   Wins &amp; Losses counts finished games from the league schedule (forfeits/defaults are left out); merged teams count together, e.g. Barracudas (Rockies).
+  <span class="cap">C</span> / <span class="cap">A</span> = captain / assistant captain, from the team roster pages or the game sheets.
   Positions (<span class="pos">O</span> offence, <span class="pos">D</span> defence, <span class="pos">T</span> transition, <span class="pos">G</span> goalie) come from the team roster pages, where teams have filled them in.
   All-time totals join a player's seasons by name. Some older seasons are incomplete on the league site (for example 2009 playoffs). Goalie save % and GAA need shots and minutes, which older seasons don't have.</p>
 </footer>
@@ -149,6 +151,7 @@ const state = {tab:'pts', season:'', team:'Mounties', gtype:'R', limit:25, mingp
 let S = [], G = [], META = {}, CUR = new Set();  // CUR: names on the current season's Mounties roster
 const JOIN = new Map();  // name|team -> first non-AP season; AP games before it aren't team totals
 const POS = new Map();   // name|team|season -> position from the team roster page
+const CAP = new Map();   // name|team|season -> 'C' captain or 'A' assistant (roster page mark, else game sheets)
 const GAMES = {};        // season -> games with box scores, loaded when the Games tab is opened
 let RES = null;         // every finished game's score, for the Wins & Losses tab (loaded when opened)
 const SHEET = id => 'https://www.sportzsoft.com/team/teamWeb.dll/OpenGameSheet?GameId=' + id + '&SessionId=na';
@@ -177,7 +180,7 @@ Promise.all([rows('skaters.json'), rows('goalies.json'), fetch('data/meta.json?v
     for (const f of BOXF) r[f] = b ? (used.has(k) ? 0 : b[f]) : null;
     if (b) used.add(k);
   }
-  for (const p of pos) POS.set(nk(p.player) + '|' + p.team + '|' + p.season, p.pos);
+  for (const p of pos) { const k = nk(p.player) + '|' + p.team + '|' + p.season; if (p.pos) POS.set(k, p.pos); if (p.cap) CAP.set(k, p.cap); }
   // Goalie tag when no roster position: the game sheets say who dressed as goalie (GL). Without game sheets, the
   // goalie table counts only if minutes were played; the league lists some runners there with 0 minutes.
   // Majority of games, because a sheet now and then lists runners as GL by mistake.
@@ -225,6 +228,18 @@ function posTag(name, team, season) {
   }
   if (!best && !team) for (const [k, v] of POS) { const [kn, , ky] = k.split('|'); if (kn === n && +ky > by) { best = v; by = +ky; } }
   return best ? `<span class="pos" title="${best}">${best[0]}</span>` : '';
+}
+
+// C / A tag: that season's mark, or across seasons (for one team if given) the highest mark with its years.
+function capTag(name, team, season) {
+  const n = nk(name), yrs = {C:[], A:[]};
+  for (const [k, v] of CAP) { const [kn, kt, ky] = k.split('|');
+    if (kn === n && (!team || kt === team) && (!season || +ky === season)) yrs[v].push(ky + (team ? '' : ' ' + kt)); }
+  const c = yrs.C.length ? 'C' : yrs.A.length ? 'A' : '';
+  if (!c) return '';
+  const title = (yrs.C.length ? 'Captain ' + yrs.C.sort().join(', ') : '') + (yrs.C.length && yrs.A.length ? '; ' : '')
+    + (yrs.A.length ? 'Assistant captain ' + yrs.A.sort().join(', ') : '');
+  return `<span class="cap" title="${esc(title)}">${c}</span>`;
 }
 
 // Group per player: by name+team inside one season, by name across seasons for all-time.
@@ -303,7 +318,7 @@ function render() {
     const cells = tab.cols.map(c => cell(o, c, key)).join('');
     const cur = o.teams.has('Mounties') && CUR.has(o.name.toLowerCase());
     return `<tr class="${rank===1 && !tab.all ? 'top1' : ''}${cur ? ' cur' : ''}"><td class="rank">${tab.all ? i+1 : rank}</td>`
-      + `<td class="l name" data-p="${esc(o.name)}">${esc(o.name)}${posTag(o.name, o.teams.size === 1 ? o.team : null, season)}${o.ap ? '<span class="ap">AP</span>' : ''}${o.gs ? GS : ''}`
+      + `<td class="l name" data-p="${esc(o.name)}">${esc(o.name)}${posTag(o.name, o.teams.size === 1 ? o.team : null, season)}${capTag(o.name, o.teams.size === 1 ? o.team : null, season)}${o.ap ? '<span class="ap">AP</span>' : ''}${o.gs ? GS : ''}`
       + `<span class="sub">${esc(o.team)}${showYrs ? ' · ' + o.yrs : ''}</span></td>`
       + `<td class="team">${esc(o.team)}</td>${showYrs ? `<td class="yrs">${o.yrs}</td>` : ''}${cells}</tr>`;
   }).join('');
@@ -327,7 +342,7 @@ function renderPlayer() {
   const sk = S.filter(r => nk(r.player) === n), gl = G.filter(r => nk(r.goalie) === n);
   const order = (a,b) => b.season - a.season || a.type.localeCompare(b.type) || a.team.localeCompare(b.team);
   const lbl = r => r.season + (r.type === 'P' ? ' P' : '');  // short, so the table fits a phone
-  const line = (o, label, team, cls='') => `<tr class="${cls}"><td class="l">${label}</td><td class="l">${esc(team)}${o.ap ? '<span class="ap">AP</span>' : ''}${o.gs ? GS : ''}</td>`
+  const line = (o, label, team, cls='') => `<tr class="${cls}"><td class="l">${label}</td><td class="l">${esc(team)}${o.season ? capTag(state.player, o.team, o.season) : ''}${o.ap ? '<span class="ap">AP</span>' : ''}${o.gs ? GS : ''}</td>`
     + ['gp','g','a','a1','a2','pts','pp','ppa','pim'].map(c => cell(o, c, '')).join('') + '</tr>';
   const tot = type => {  // career totals across every team, without the team-joining rule
     const rs = sk.filter(r => r.type === type); if (!rs.length) return '';
@@ -447,7 +462,7 @@ function boxScore(g) {
     for (const x of b.goals) if (x[0] === i) [[x[5],'a1'],[x[6],'a2']].forEach(([n,f]) => { if (n) { c[n] = c[n] || {a1:0,a2:0}; c[n][f]++; } });
     const lines = b.ros[i].filter(l => l[2] !== 'GL' || l[3] || l[4] || l[6]).concat(b.ros[i].filter(l => l[2] === 'GL' && !l[3] && !l[4] && !l[6]));
     return `<h4>${esc(t)}</h4><table><thead><tr><th>#</th><th class="l">Player</th><th>G</th><th>A1</th><th>A2</th><th>A</th><th>Pts</th><th>PIM</th></tr></thead><tbody>`
-      + lines.map(l => `<tr><td class="rank">${esc(l[0])}</td><td class="l" data-p="${esc(l[1])}">${esc(l[1])}${l[2] === 'GL' ? '<span class="pos" title="Goalie">G</span>' : posTag(l[1], t, g.season)}</td>`
+      + lines.map(l => `<tr><td class="rank">${esc(l[0])}</td><td class="l" data-p="${esc(l[1])}">${esc(l[1])}${l[2] === 'GL' ? '<span class="pos" title="Goalie">G</span>' : posTag(l[1], t, g.season)}${capTag(l[1], t, g.season)}</td>`
         + `<td>${l[3] ?? ''}</td><td>${c[clean(l[1])]?.a1 ?? 0}</td><td>${c[clean(l[1])]?.a2 ?? 0}</td><td>${l[4] ?? ''}</td><td class="key">${l[5] ?? ''}</td><td>${l[6] ?? ''}</td></tr>`).join('') + '</tbody></table>';
   }).join('');
   return head + per + (b.goals.length ? '<h4>Scoring</h4>' + scoring : '') + pens + ros;
