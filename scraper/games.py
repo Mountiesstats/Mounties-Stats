@@ -96,8 +96,8 @@ def team_ids(h):
 
 
 def parse_roster(h):
-    """{player: position} from a team's roster page. Only number, name and position are read;
-    age, height, weight and registration numbers are left alone on purpose."""
+    """{player as listed, with any (C)/(A) captain mark: position or ""} from a team's roster page.
+    Only number, name and position are read; age, height, weight and registration numbers are left alone on purpose."""
     heads = re.findall(r'<th[^>]*data-columnname="([^"]+)"', h)
     if "DisplayString" not in heads or "PositionName" not in heads:
         return {}
@@ -105,8 +105,8 @@ def parse_roster(h):
     out = {}
     for row in re.findall(r'<tr[^>]*class="teamRoster"[^>]*>(.*?)</tr>', h, re.S):
         c = [text(x) for x in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
-        if len(c) > max(ni, pi) and c[ni] and c[pi] and c[pi] != "Player":
-            out[clean(c[ni])] = c[pi]
+        if len(c) > max(ni, pi) and c[ni]:
+            out[re.sub(r"\s+", " ", c[ni]).strip()] = c[pi] if c[pi] != "Player" else ""
     return out
 
 
@@ -233,6 +233,31 @@ def box_totals(games):
     return [[*k, *v] for k, v in sorted(tot.items())]
 
 
+def captains(games, pos):
+    """{(team, player): "C" or "A"} for one season: the roster page's (C)/(A) mark, else the game sheets'
+    " - C"/" - A" tag in at least half of the player's games."""
+    out = {}
+    for tm, players in pos.items():
+        for raw in players:
+            m = re.search(r"\((C|A)\)$", raw)
+            if m:
+                out[(team(tm), clean(raw))] = m.group(1)
+    seen = defaultdict(lambda: [0, 0, 0])  # games, games as C, games as A
+    for g in games:
+        b = g.get("box")
+        for i, lines in enumerate(b["ros"] if b else []):
+            for l in lines:
+                v = seen[(team(b["teams"][i]), clean(l[1]))]
+                v[0] += 1
+                m = re.search(r"\s-\s*(C|A)$", l[1])
+                if m:
+                    v[1 if m.group(1) == "C" else 2] += 1
+    for k, (n, c, a) in seen.items():
+        if k not in out and max(c, a) * 2 >= n:
+            out[k] = "C" if c >= a else "A"
+    return out
+
+
 def missing_lines(games, listed):
     """Skater lines built from game sheets for players the league's stats table leaves out.
     listed: {(season, type, lower-case name)} already in skaters.json, on any team (traded players stay as listed)."""
@@ -340,9 +365,12 @@ def run(full=False):
     (DATA / "boxstats.json").write_text(json.dumps({"cols": cols, "rows": rows}, separators=(",", ":")), encoding="utf-8")
     prow = []
     for f in sorted(GAMES.glob("*.json")):
-        for tm, players in load_season(int(f.stem), "pos").items():
-            prow += [[int(f.stem), team(tm), clean(p), POS_NAMES.get(v, v)] for p, v in sorted(players.items())]
-    (DATA / "positions.json").write_text(json.dumps({"cols": ["season", "team", "player", "pos"], "rows": prow},
+        y, pos = int(f.stem), load_season(int(f.stem), "pos")
+        caps = captains(load_season(y), pos)
+        found = {(team(tm), clean(p)): POS_NAMES.get(v, v) for tm, players in pos.items() for p, v in players.items()}
+        prow += [[y, tm, p, found.get((tm, p), ""), caps.get((tm, p), "")]
+                 for tm, p in sorted(set(found) | set(caps)) if found.get((tm, p)) or caps.get((tm, p))]
+    (DATA / "positions.json").write_text(json.dumps({"cols": ["season", "team", "player", "pos", "cap"], "rows": prow},
                                                     separators=(",", ":")), encoding="utf-8")
     print(f"done: {fetched} game sheets fetched, {len(rows)} player box-score lines, {len(prow)} positions")
 
@@ -369,7 +397,10 @@ def test():
                      '<tr class="teamRoster" id="tp1"><td>66</td><td><div><a href="#">Grayson Adams</a></div></td>'
                      '<td><img></td><td><div title="Defence">Defence</div></td><td>19</td></tr>'
                      '<tr class="teamRoster"><td>2</td><td><a>No Pos</a></td><td></td><td><div></div></td></tr>')
-    assert r == {"Grayson Adams": "Defence"}, r
+    assert r == {"Grayson Adams": "Defence", "No Pos": ""}, r
+    cap = captains([{"box": {"teams": ["Mounties"], "ros": [[["9", "Al Fox - C", "PL", 0, 0, 0, 0]]], "goals": []}}],
+                   {"Mounties": {"Dane Hansen (A)": "Offence", "Bo Lee": ""}})
+    assert cap == {("Mounties", "Dane Hansen"): "A", ("Mounties", "Al Fox"): "C"}, cap
     h = '<a href="#" onclick="PresentTeam(\'1FF0B2\')"><div class="scheduleTeamName">J Mounties</div></a>'
     assert clean("Ethan  Medernach - AP") == "Ethan Medernach" and clean("Reese Walsh - C") == "Reese Walsh"
     assert clean("Dane Hansen (A)") == "Dane Hansen" and clean("Justin Rea (C)") == "Justin Rea"
