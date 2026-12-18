@@ -2,8 +2,8 @@ name: Update stats
 
 on:
   schedule:
-    # Every day, May to August, at 11:00 UTC (5 am Calgary time in summer).
-    - cron: "0 11 * 5-8 *"
+    # Every day, April to August, at 11:00 UTC (5 am Calgary time in summer).
+    - cron: "0 11 * 4-8 *"
     # Once a month all year: catches late corrections, and keeps GitHub from
     # switching the schedule off for inactivity during the off-season.
     - cron: "0 11 1 * *"
