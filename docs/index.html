@@ -202,7 +202,26 @@ Promise.all([rows('skaters.json'), rows('goalies.json'), fetch('data/meta.json?v
   fillTeams();
   $('tabs').innerHTML = TABS.map(t => `<button data-t="${t.id}">${t.label}</button>`).join('');
   render();
+  openingNight();
 });
+
+// The season list comes from the 5 am update, so on opening day the new season is added here from the league schedule.
+let NEW = null;  // the new season, only until the 5 am update knows it
+async function openingNight() {
+  const now = new Date(), y = now.getFullYear();
+  if (y <= META.current || now.getMonth() < 3 || now.getMonth() > 7) return;
+  GAMES[y] = await fetch('data/games/' + y + '.json?v=' + Date.now()).then(r => r.ok ? r.json() : {games:[]}).then(d => d.games).catch(() => []);
+  await refreshSchedule(y);
+  if (!GAMES[y].some(isToday)) return;
+  NEW = String(y);
+  $('season').options[0].insertAdjacentHTML('afterend', `<option>${y}</option>`);
+  if (state.tab === 'games') { newSeason(); render(); }
+}
+function newSeason() {  // Games opens on the new season; the leader lists stay on the last one until there are totals
+  const last = String(META.current);
+  if (!NEW || state.season !== (state.tab === 'games' ? last : NEW)) return;
+  state.season = state.tab === 'games' ? NEW : last; state.game = null; $('season').value = state.season; fillTeams();
+}
 
 function fillTeams() {
   const pool = state.season === 'all' ? S : S.filter(r => String(r.season) === state.season);
@@ -436,7 +455,7 @@ function renderGames() {
     + '<div class="note">Tap a game to see its box score.</div>'
     + (list.length ? `<table><colgroup><col style="width:24%"><col><col><col style="width:16%"></colgroup><thead><tr><th class="l">Date</th><th class="l">Home</th><th class="l">Visitor</th><th>Score</th></tr></thead><tbody>${body}</tbody></table>`
       : '<div class="empty">No games on the league schedule for these filters.</div>');
-  watch(list.find(g => g.type + g.no === state.game));
+  watch(list, list.find(g => g.type + g.no === state.game));
 }
 
 function boxScore(g) {
@@ -444,7 +463,7 @@ function boxScore(g) {
   const head = `<h3>${esc(g.home)} ${g.hs ?? ''} · ${esc(g.vis)} ${g.vs ?? ''}</h3>`
     + `<div class="info">${esc(g.status || 'Scheduled')} · ${esc(g.date)} ${esc(g.time)} · ${esc(g.loc)} · Game ${esc(g.no)}${link ? ' · ' + link : ''}</div>`
     + (isLive(g) ? `<div class="info" style="color:#c62828"><span class="dot"></span>Live · ${live.err ? 'live updates could not reach the league site; use the official box score' : live.checked ? `checked <span id="ago">${Math.round((Date.now() - live.checked) / 1000)}</span> s ago · checks every minute while open` : 'checking…'}</div>` : '');
-  if (!b) return head + `<p class="info">${g.status === 'Final' || !g.id ? 'The league site has no game sheet for this game.' : isLive(g) ? 'Loading the live game sheet…' : 'Stats appear here once the game starts.'}</p>`;
+  if (!b) return head + `<p class="info">${isLive(g) ? 'Loading the live game sheet…' : playing(g) ? 'Stats appear here once the game starts. This page checks every minute.' : g.status === 'Final' || !g.id ? 'The league site has no game sheet for this game.' : 'Stats appear here once the game starts.'}</p>`;
   const T = b.teams;
   const per = `<table><thead><tr><th class="l">Team</th>${b.phead.map(p => `<th>${esc(p)}</th>`).join('')}<th>T</th></tr></thead><tbody>`
     + T.map((t,i) => `<tr><td class="l">${esc(t)}</td>${b.per[i].map((v,j) => `<td${j === b.per[i].length - 1 ? ' class="key"' : ''}>${v ?? ''}</td>`).join('')}</tr>`).join('') + '</tbody></table>';
@@ -468,7 +487,7 @@ function boxScore(g) {
   return head + per + (b.goals.length ? '<h4>Scoring</h4>' + scoring : '') + pens + ros;
 }
 // ---------- live games: the viewer's browser re-reads the league's game sheet while a game is open ----------
-// shortcut: polls once a minute per open live game; SportzSoft has no push updates to listen to.
+// shortcut: polls once a minute while the Games tab is open on a game day; SportzSoft has no push updates to listen to.
 let LIVE = null;  // {aliases, seasons} from data/live.json
 const live = {timer:null, key:null, checked:0, err:false, fresh:new Set(), sched:{}};
 const SCHED = (sid, v) => `https://www.sportzsoft.com/team/teamWeb.dll/GetWidgetHtml?SessionId=&Op=GetHtml&Id=3844&target=ssContent4&ViewSeason=${sid}&ViewStandings=${v}`;
@@ -558,13 +577,17 @@ async function checkGame(g) {
   g.box = b; g.hs = b.per[0].at(-1); g.vs = b.per[1].at(-1); if (b.status) g.status = b.status;
 }
 
-function watch(g) {  // start or stop the once-a-minute check for the open game
-  const key = g && isLive(g) ? g.type + g.no : null;
+const playing = g => isToday(g) && g.status !== 'Final' && !/cancel|postpon/i.test(g.status || '');
+function watch(list, g) {  // start or stop the once-a-minute check: runs while the Games tab shows a game being played today
+  const key = list.some(playing) ? 'on ' + (g && isLive(g) ? g.type + g.no : '') : null;
   if (key === live.key) return;
   clearInterval(live.timer); live.key = key; live.timer = null;
   if (!key) return;
-  const tick = async () => { if (state.game !== key || state.tab !== 'games' || state.player) return watch(null);
-    await checkGame(g); if (isToday(g)) await refreshSchedule(g.season); render(); };
+  const tick = async () => { if (state.tab !== 'games' || state.player) return watch([]);
+    live.err = false;  // a failed check must not stay on screen once the next one works
+    if (g && isLive(g)) await checkGame(g);
+    await refreshSchedule(list[0].season);
+    if (live.key === key && state.tab === 'games' && !state.player) render(); };
   tick(); live.timer = setInterval(tick, 60000);
 }
 setInterval(() => { const e = $('ago'); if (e && live.checked) e.textContent = Math.round((Date.now() - live.checked) / 1000); }, 1000);
@@ -588,7 +611,7 @@ $('team').onchange = e => { state.team = e.target.value; state.opp = ''; render(
 $('limit').onchange = e => { state.limit = +e.target.value; render(); };
 $('mingp').onchange = e => { state.mingp = Math.max(0, +e.target.value || 0); render(); };
 $('gtype').onclick = e => { const b = e.target.closest('button'); if (b) { state.gtype = b.dataset.v; state.mingp = null; render(); } };
-$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { state.tab = b.dataset.t; state.player = null; state.mingp = null; state.sort = null; state.desc = true; render(); } };
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { state.tab = b.dataset.t; newSeason(); state.player = null; state.mingp = null; state.sort = null; state.desc = true; render(); } };
 </script>
 </body>
 </html>
